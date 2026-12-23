@@ -791,6 +791,33 @@ const header = () => {
     `;
   return template;
 };
+//Carrocería "Baranda rebatible Mod.MAGRIS": lleva barandas, pero no arcos ni acoples
+const isMagris = (data) =>
+  data.carrozado.toLocaleUpperCase().includes("MAGRIS");
+//En las MAGRIS, los porta estaqueros/contenedores se escriben en "Información adicional"
+//y se imprimen como adicionales. El resto del texto queda en Observaciones.
+const splitInfoMagris = (data) => {
+  const lines = (data.informacion_adicional || "").split("\n");
+  const isAdicional = (line) => /^\s*\d+\s+(pinos?\s+)?porta/i.test(line);
+  return {
+    adicionales: lines
+      .filter(isAdicional)
+      .map((line) => line.trim().replace(/\.$/, "")),
+    observaciones: lines.filter((line) => !isAdicional(line)).join("\n").trim(),
+  };
+};
+const descripcionMagris = (data) => {
+  const paragraph = `${initial(data)}${dimensions(data)}${doors(data)}${
+    data.puerta_trasera != "N/A" ? backDoor(data) : ""
+  }${getTipoDestape(data)}${floor(data)}${centroEje(
+    data
+  )}; chasis color <strong>${
+    data.color_chasis
+  }</strong>, carrozado color <strong>${data.color_carrozado.toLocaleUpperCase()}</strong>${franja(
+    data
+  )}`;
+  return paragraph.replace(/\s+([;,])/g, "$1");
+};
 const htmlNotaPedido = async (data) => {
   const template = `
     <div class="contentPDF">
@@ -814,6 +841,8 @@ const htmlNotaPedido = async (data) => {
         ${
           data.carrozado.includes("Rural porta cabezal de")
             ? acopladoRural(data)
+            : isMagris(data)
+            ? descripcionMagris(data)
             : `
           ${initial(data)}${dimensions(data)}${doors(data)}${
                 data.puerta_trasera != "N/A" ? backDoor(data) : ""
@@ -891,6 +920,9 @@ const adicionales = async (data) => {
       addData.push(add[0]);
     }
   });
+  if (isMagris(data)) {
+    addData.push(...splitInfoMagris(data).adicionales);
+  }
   const template = `
   <h6 class="mt-3">Adicionales</h6>
   ${
@@ -1145,6 +1177,12 @@ const doors = (data) => {
     } BARANDAS</strong> por lado de <strong>${
       data.altura_baranda
     }</strong> mm de alto`;
+  } else if (isMagris(data)) {
+    paragraph = `; con <strong>${
+      data.cant_puertas_laterales / 2
+    } BARANDAS</strong> por lado de <strong>${
+      data.altura_baranda
+    }</strong> mm de alto`;
   }
   return paragraph;
 };
@@ -1217,7 +1255,12 @@ const getTipoDestape = (data) => {
   };
   let tipo_destape = "";
   if (!data.carrozado.includes("Batea")) {
-    if (data.cumbrera_lateral == "Cumbrera p/destape") {
+    if (isMagris(data)) {
+      tipo_destape =
+        data.cumbrera_lateral != "N/A"
+          ? `; ${data.cumbrera_lateral.toLocaleLowerCase()}`
+          : "";
+    } else if (data.cumbrera_lateral == "Cumbrera p/destape") {
       tipo_destape = `; con destape, lona color <strong>${data.color_lona}</strong>`;
     } else if (
       data.cumbrera_lateral == "Cumbrera estándar" ||
@@ -1331,14 +1374,17 @@ const batea = (data) => {
   return paragraph;
 };
 const comments = (data) => {
+  const observaciones = isMagris(data)
+    ? splitInfoMagris(data).observaciones
+    : data.informacion_adicional;
   const paragraph = `
  <h6 class="mt-3">Observaciones:</h6>
  ${
-   data.informacion_adicional != ""
+   observaciones != ""
      ? `
   
  <p class="paragraph regular-font">
- ${data.informacion_adicional.replace(/\n/g, "<br>")}
+ ${observaciones.replace(/\n/g, "<br>")}
  </p>
   `
      : '<p class="paragraph regular-font">No se registran observaciones</p>'
